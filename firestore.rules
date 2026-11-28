@@ -1,0 +1,278 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (MATRIA Philosophical & Community Inquiry App)
+// ===============================================================
+//
+// Collection: admins
+// Document ID: {adminUid} (Firebase Auth UID)
+// Access: Read-only by the matching admin UID; writes disabled (managed in Firebase Console).
+//
+// Collection: stats
+// Document ID: public
+// Fields:
+//   - ideasCount: int (required, >= 0)
+//   - contributorsCount: int (required, >= 0)
+//   - principlesCount: int (required, >= 0)
+//   - updatedAt: timestamp (required)
+//
+// Collection: rate_limits
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - lastSubmittedAt: timestamp (required, == request.time)
+//   - count: int (required, 1 on create, resource.data.count + 1 on update with >= 8s cooldown)
+//
+// Collection: contributions
+// Document ID: {uid}__{questionKey} (regex: ^<uid>__[a-z0-9_]{2,90}$)
+// Fields:
+//   - uid: string (required, immutable, == request.auth.uid on user write)
+//   - authType: string (required, 'anonymous' | 'google')
+//   - category: string (required, one of 9 allowed categories)
+//   - voicePerspective: string (required, 'woman' | 'man' | 'unspecified')
+//   - questionKey: string (required, 2..64 chars)
+//   - questionTitle: string (required, 2..240 chars)
+//   - section: string (required, 2..80 chars)
+//   - response: string (required, 3..5000 chars)
+//   - choiceValue: string | null (required key, null or <= 120 chars)
+//   - secondaryFields: map | null (required key, null or map with <= 8 keys)
+//   - anonymity: string (required, 'anonymous' | 'first_name')
+//   - displayName: string | null (required key; null when anonymous, 1..40 chars when first_name)
+//   - editedTitle: string | null (required key; null for user writes, null or <= 240 chars for admin)
+//   - status: string (required; 'PENDING' on user create/update, one of 4 statuses for admin)
+//   - featured: bool (required; false on user create/update, bool for admin)
+//   - contentHash: string (required, 4..64 chars)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time on user create/update, timestamp on admin update)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAuthenticated() {
+      return isSignedIn();
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isSignedIn() && request.auth.uid == resource.data.uid;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasExactFields(data, fields) {
+      return hasOnlyAllowedFields(data, fields) && hasRequiredFields(data, fields);
+    }
+
+    function validStringBounds(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidPublicStats(data) {
+      return hasExactFields(data, ['ideasCount', 'contributorsCount', 'principlesCount', 'updatedAt']) &&
+        data.ideasCount is int && data.ideasCount >= 0 &&
+        data.contributorsCount is int && data.contributorsCount >= 0 &&
+        data.principlesCount is int && data.principlesCount >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRateLimitCreate(data) {
+      return hasExactFields(data, ['lastSubmittedAt', 'count']) &&
+        data.lastSubmittedAt is timestamp &&
+        data.lastSubmittedAt == request.time &&
+        data.count is int &&
+        data.count == 1;
+    }
+
+    function isValidRateLimitUpdate(newData, oldData) {
+      return hasExactFields(newData, ['lastSubmittedAt', 'count']) &&
+        newData.lastSubmittedAt is timestamp &&
+        newData.lastSubmittedAt == request.time &&
+        newData.count is int &&
+        oldData.count is int &&
+        newData.count == oldData.count + 1 &&
+        oldData.lastSubmittedAt is timestamp &&
+        request.time >= oldData.lastSubmittedAt + duration.value(8, 's');
+    }
+
+    function isValidContributionId(contributionId) {
+      return contributionId.matches('^' + request.auth.uid + '__[a-z0-9_]{2,90}$');
+    }
+
+    function hasValidRateLimitBatch() {
+      return existsAfter(/databases/$(database)/documents/rate_limits/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/rate_limits/$(request.auth.uid)).data.lastSubmittedAt == request.time;
+    }
+
+    function isValidContributionSchema(data) {
+      return hasExactFields(data, [
+          'uid',
+          'authType',
+          'category',
+          'voicePerspective',
+          'questionKey',
+          'questionTitle',
+          'section',
+          'response',
+          'choiceValue',
+          'secondaryFields',
+          'anonymity',
+          'displayName',
+          'editedTitle',
+          'status',
+          'featured',
+          'contentHash',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string &&
+        data.authType is string &&
+        data.authType in ['anonymous', 'google'] &&
+        data.category is string &&
+        data.category in [
+          'philosophy',
+          'history',
+          'religion',
+          'politics',
+          'criticism',
+          'community',
+          'future',
+          'womens_voice',
+          'mens_voice'
+        ] &&
+        data.voicePerspective is string &&
+        data.voicePerspective in ['woman', 'man', 'unspecified'] &&
+        validStringBounds(data.questionKey, 2, 64) &&
+        validStringBounds(data.questionTitle, 2, 240) &&
+        validStringBounds(data.section, 2, 80) &&
+        validStringBounds(data.response, 3, 5000) &&
+        (data.choiceValue == null || (data.choiceValue is string && data.choiceValue.size() <= 120)) &&
+        (data.secondaryFields == null || (data.secondaryFields is map && data.secondaryFields.keys().size() <= 8)) &&
+        data.anonymity is string &&
+        data.anonymity in ['anonymous', 'first_name'] &&
+        (
+          (data.anonymity == 'anonymous' && data.displayName == null) ||
+          (data.anonymity == 'first_name' && validStringBounds(data.displayName, 1, 40))
+        ) &&
+        (data.editedTitle == null || (data.editedTitle is string && data.editedTitle.size() <= 240)) &&
+        data.status is string &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED', 'ARCHIVED'] &&
+        data.featured is bool &&
+        validStringBounds(data.contentHash, 4, 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserContributionWrite(data) {
+      return isValidContributionSchema(data) &&
+        uidUnchanged() &&
+        data.uid == request.auth.uid &&
+        data.editedTitle == null &&
+        data.status == 'PENDING' &&
+        data.featured == false &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidAdminContributionUpdate(newData, oldData) {
+      return isValidContributionSchema(newData) &&
+        newData.diff(oldData).affectedKeys().hasOnly([
+          'status',
+          'featured',
+          'editedTitle',
+          'category',
+          'updatedAt'
+        ]);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Admin membership documents (managed exclusively via Firebase Console)
+    match /admins/{adminUid} {
+      allow read: if isOwner(adminUid);
+      allow write: if false;
+    }
+
+    // Public aggregate statistics document
+    match /stats/public {
+      allow read: if true;
+      allow write: if isAdmin() && isValidPublicStats(request.resource.data);
+    }
+
+    // Per-user submission rate-limiting state (8-second cooldown)
+    match /rate_limits/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid) && isValidRateLimitCreate(request.resource.data);
+      allow update: if isOwner(uid) && isValidRateLimitUpdate(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+
+    // Community inquiry contributions
+    match /contributions/{contributionId} {
+      allow read: if resource.data.status == 'APPROVED' ||
+        isDocOwner() ||
+        isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidContributionId(contributionId) &&
+        hasValidRateLimitBatch() &&
+        isValidUserContributionWrite(request.resource.data) &&
+        request.resource.data.createdAt == request.time;
+
+      allow update: if (
+          isAdmin() &&
+          isValidAdminContributionUpdate(request.resource.data, resource.data)
+        ) || (
+          isDocOwner() &&
+          resource.data.status == 'PENDING' &&
+          uidNotModified() &&
+          isValidUserContributionWrite(request.resource.data) &&
+          request.resource.data.createdAt == resource.data.createdAt
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // Default deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
