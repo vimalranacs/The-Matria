@@ -20,10 +20,13 @@ const inter = Inter({
   display: "swap",
 });
 
+const SITE_URL = "https://the-matria.vercel.app";
+
 export const metadata: Metadata = {
-  title: "MATRIA — An Unfinished Idea About Women, Power, Liberation and Humanity",
+  metadataBase: new URL(SITE_URL),
+  title: "MATRIA — An unfinished idea about women, power, liberation and humanity.",
   description:
-    "Matria is an emerging philosophical and spiritual inquiry exploring what humanity could become when women's experiences and power are no longer secondary to civilization. Read, question, criticize, and contribute.",
+    "An unfinished idea about women, power, liberation and humanity. Open to ideas, criticism, and contributions from everyone.",
   keywords: [
     "Matria",
     "women",
@@ -33,11 +36,29 @@ export const metadata: Metadata = {
     "liberation",
     "founding inquiry",
   ],
+  alternates: {
+    canonical: "/",
+  },
   openGraph: {
-    title: "MATRIA — An Unfinished Idea",
-    description:
-      "What would humanity become if the voices, experiences and power of women were no longer treated as secondary to civilization?",
+    title: "MATRIA",
+    description: "An unfinished idea about women, power, liberation and humanity.",
+    url: SITE_URL,
+    siteName: "MATRIA",
     type: "website",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "MATRIA — An unfinished idea about women, power, liberation and humanity.",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "MATRIA",
+    description: "An unfinished idea about women, power, liberation and humanity.",
+    images: ["/og-image.png"],
   },
 };
 
@@ -58,4 +79,3 @@ export default function RootLayout({
     </html>
   );
 }
-
