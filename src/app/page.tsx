@@ -20,7 +20,14 @@ export default function HomePage() {
       <section className="py-24 sm:py-36 lg:py-44">
         <div className="max-w-4xl mx-auto px-5 sm:px-8 space-y-12">
           <div className="space-y-5">
-            <p className="eyebrow">Founding Inquiry &middot; Stage I</p>
+            <div className="flex items-center gap-4">
+              <img
+                src="/matria-logo.jpg"
+                alt="Matria emblem"
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover border border-[#1C1A17]/20 shadow-sm"
+              />
+              <p className="eyebrow">Founding Inquiry &middot; Stage I</p>
+            </div>
             <h1 className="font-display text-6xl sm:text-7xl md:text-8xl font-normal tracking-[0.14em] text-[#1C1A17]">
               MATRIA
             </h1>

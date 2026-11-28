@@ -35,9 +35,14 @@ export function SiteHeader() {
       <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
         <Link
           href="/"
-          className="font-display text-2xl tracking-[0.22em] font-medium text-[#1C1A17] hover:text-[#8B3A2B] transition-colors"
+          className="inline-flex items-center gap-3 font-display text-2xl tracking-[0.22em] font-medium text-[#1C1A17] hover:text-[#8B3A2B] transition-colors"
         >
-          MATRIA
+          <img
+            src="/matria-logo.jpg"
+            alt="Matria emblem"
+            className="w-8 h-8 rounded-full object-cover border border-[#1C1A17]/20"
+          />
+          <span>MATRIA</span>
         </Link>
 
         {/* Desktop Nav */}
