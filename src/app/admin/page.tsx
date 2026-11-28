@@ -21,6 +21,11 @@ import {
   syncPublicStatsFromAll,
 } from "@/lib/contributions";
 import {
+  DailyTrafficRecord,
+  fetchVisitorStatsAdmin,
+  VisitorStats,
+} from "@/lib/analytics";
+import {
   ContributionCategory,
   ContributionRecord,
   ModerationStatus,
@@ -62,6 +67,15 @@ export default function AdminPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [contributions, setContributions] = useState<ContributionRecord[]>([]);
+  const [visitorTotals, setVisitorTotals] = useState<VisitorStats>({
+    totalViews: 0,
+    uniqueVisitors: 0,
+    homeViews: 0,
+    foundationViews: 0,
+    contributionsViews: 0,
+    updatedAt: null,
+  });
+  const [dailyTraffic, setDailyTraffic] = useState<DailyTrafficRecord[]>([]);
   const [fetching, setFetching] = useState(false);
   const [statusFilter, setStatusFilter] = useState<ModerationStatus | "ALL">("PENDING");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
@@ -75,8 +89,13 @@ export default function AdminPage() {
     if (!isAdmin) return;
     setFetching(true);
     try {
-      const all = await fetchAllContributionsAdmin();
+      const [all, traffic] = await Promise.all([
+        fetchAllContributionsAdmin(),
+        fetchVisitorStatsAdmin(),
+      ]);
       setContributions(all);
+      setVisitorTotals(traffic.totals);
+      setDailyTraffic(traffic.daily);
     } catch (err) {
       setActionMessage(
         err instanceof Error ? err.message : "Could not load contributions."
@@ -361,21 +380,24 @@ export default function AdminPage() {
           collection.
         </p>
         <div className="p-5 bg-[#F3EEE5]/70 border border-[#1C1A17]/15 space-y-3 text-xs">
-          <p className="font-medium text-[#1C1A17]">To grant yourself admin access:</p>
+          <p className="font-medium text-[#1C1A17]">
+            One-time setup (never needs to be repeated):
+          </p>
           <ol className="list-decimal pl-5 space-y-1.5 text-[#58524B]">
             <li>Open Firebase Console &rarr; Firestore Database.</li>
             <li>
-              Create a collection named <code>admins</code>.
-            </li>
-            <li>
-              Add a document with Document ID exactly equal to your UID:
+              Create a collection named <code>admin_emails</code> (recommended) with Document ID
+              equal to your email:
               <div className="mt-1.5 p-2 bg-[#FBF9F5] border border-[#1C1A17]/15 font-mono text-[#1C1A17] select-all">
-                {user.uid}
+                {user.email || user.uid}
               </div>
+              <span className="block mt-1 text-[#7A7269]">
+                (Or create collection <code>admins</code> with Document ID <code>{user.uid}</code>)
+              </span>
             </li>
             <li>
               Add any field (e.g. <code>role: &quot;founder&quot;</code>) and save, then refresh
-              this page.
+              this page. From now on, signing in with your email/Google logs you straight in.
             </li>
           </ol>
         </div>
@@ -452,6 +474,63 @@ export default function AdminPage() {
             {actionMessage}
           </div>
         )}
+
+        {/* Site Traffic & Visitors */}
+        <section className="p-6 sm:p-8 border border-[#1C1A17]/14 bg-[#FBF9F5] space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <p className="eyebrow">Site Traffic &amp; Visitors</p>
+              <p className="text-xs text-[#7A7269] mt-1">
+                Privacy-friendly visitor &amp; pageview counts (excluding <code>/admin</code>).
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
+            {[
+              { label: "Unique visitors", value: visitorTotals.uniqueVisitors },
+              { label: "Total page views", value: visitorTotals.totalViews },
+              { label: "Home (/) views", value: visitorTotals.homeViews },
+              { label: "Foundation views", value: visitorTotals.foundationViews },
+              { label: "Contributions views", value: visitorTotals.contributionsViews },
+            ].map((v) => (
+              <div key={v.label} className="p-4 border border-[#1C1A17]/12 bg-[#F3EEE5]/35">
+                <p className="font-display text-3xl text-[#1C1A17]">{v.value}</p>
+                <p className="text-[11px] uppercase tracking-[0.12em] text-[#7A7269] mt-1">
+                  {v.label}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {dailyTraffic.length > 0 && (
+            <div className="pt-2">
+              <p className="text-xs uppercase tracking-[0.12em] text-[#58524B] mb-2">
+                Recent Daily Traffic
+              </p>
+              <div className="overflow-x-auto border border-[#1C1A17]/12">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#F3EEE5]/60 text-[#58524B] uppercase tracking-[0.1em]">
+                    <tr>
+                      <th className="py-2.5 px-4 font-medium">Date</th>
+                      <th className="py-2.5 px-4 font-medium">Unique Visitors</th>
+                      <th className="py-2.5 px-4 font-medium">Page Views</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#1C1A17]/10">
+                    {dailyTraffic.map((d) => (
+                      <tr key={d.date}>
+                        <td className="py-2 px-4 font-mono text-[#1C1A17]">{d.date}</td>
+                        <td className="py-2 px-4 text-[#1C1A17]">{d.uniqueVisitors}</td>
+                        <td className="py-2 px-4 text-[#1C1A17]">{d.views}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </section>
 
         {/* Real Metrics Grid */}
         <section aria-label="Archive metrics" className="grid grid-cols-2 sm:grid-cols-4 gap-4">

@@ -344,15 +344,24 @@ export async function fetchPublicStats(): Promise<PublicStats> {
   }
 }
 
-export async function checkIsAdmin(uid: string): Promise<boolean> {
+export async function checkIsAdmin(uid: string, email?: string | null): Promise<boolean> {
   const db = getFirebaseDb();
   if (!db) return false;
   try {
     const adminSnap = await getDoc(doc(db, "admins", uid));
-    return adminSnap.exists();
+    if (adminSnap.exists()) return true;
   } catch {
-    return false;
+    // fallback to email check
   }
+  if (email) {
+    try {
+      const emailSnap = await getDoc(doc(db, "admin_emails", email));
+      if (emailSnap.exists()) return true;
+    } catch {
+      // ignore
+    }
+  }
+  return false;
 }
 
 export async function fetchAllContributionsAdmin(): Promise<ContributionRecord[]> {

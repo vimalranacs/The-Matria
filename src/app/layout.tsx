@@ -4,6 +4,7 @@ import "./globals.css";
 import { AuthProvider } from "@/components/AuthProvider";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
+import { VisitorTracker } from "@/components/VisitorTracker";
 
 const cormorant = Cormorant_Garamond({
   subsets: ["latin"],
@@ -71,6 +72,7 @@ export default function RootLayout({
     <html lang="en" className={`${cormorant.variable} ${inter.variable}`}>
       <body className="min-h-screen flex flex-col bg-[#FBF9F5] text-[#1C1A17] antialiased">
         <AuthProvider>
+          <VisitorTracker />
           <SiteHeader />
           <main className="flex-1">{children}</main>
           <SiteFooter />

@@ -8,6 +8,28 @@ rules_version = '2';
 // Document ID: {adminUid} (Firebase Auth UID)
 // Access: Read-only by the matching admin UID; writes disabled (managed in Firebase Console).
 //
+// Collection: admin_emails
+// Document ID: {email} (Verified admin email address)
+// Access: Read-only by the signed-in user whose auth token email matches; writes disabled (managed in Firebase Console).
+//
+// Collection: analytics
+// Document ID: visitors
+// Fields:
+//   - totalViews: int (required, 1 on create, old + 1 on update)
+//   - uniqueVisitors: int (required, 0..1 on create, +0..1 on update)
+//   - homeViews: int (required, 0..1 on create, +0..1 on update)
+//   - foundationViews: int (required, 0..1 on create, +0..1 on update)
+//   - contributionsViews: int (required, 0..1 on create, +0..1 on update)
+//   - updatedAt: timestamp (required, == request.time)
+//
+// Collection: analytics_daily
+// Document ID: {dateKey} (YYYY-MM-DD)
+// Fields:
+//   - date: string (required, immutable, == dateKey on create)
+//   - views: int (required, 1 on create, old + 1 on update)
+//   - uniqueVisitors: int (required, 0..1 on create, +0..1 on update)
+//   - updatedAt: timestamp (required, == request.time)
+//
 // Collection: stats
 // Document ID: public
 // Fields:
@@ -80,8 +102,14 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          request.auth.token.email != null &&
+          request.auth.token.email_verified == true &&
+          exists(/databases/$(database)/documents/admin_emails/$(request.auth.token.email))
+        )
+      );
     }
 
     function hasOnlyAllowedFields(data, fields) {
@@ -98,6 +126,13 @@ service cloud.firestore {
 
     function validStringBounds(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isIncrementedByZeroOrOne(newVal, oldVal) {
+      return newVal is int &&
+        oldVal is int &&
+        newVal >= oldVal &&
+        newVal <= oldVal + 1;
     }
 
     // ===============================================================
@@ -220,6 +255,61 @@ service cloud.firestore {
         ]);
     }
 
+    function isValidAnalyticsVisitorsCreate(data) {
+      return hasExactFields(data, [
+          'totalViews',
+          'uniqueVisitors',
+          'homeViews',
+          'foundationViews',
+          'contributionsViews',
+          'updatedAt'
+        ]) &&
+        data.totalViews is int && data.totalViews == 1 &&
+        data.uniqueVisitors is int && data.uniqueVisitors in [0, 1] &&
+        data.homeViews is int && data.homeViews in [0, 1] &&
+        data.foundationViews is int && data.foundationViews in [0, 1] &&
+        data.contributionsViews is int && data.contributionsViews in [0, 1] &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAnalyticsVisitorsUpdate(newData, oldData) {
+      return hasExactFields(newData, [
+          'totalViews',
+          'uniqueVisitors',
+          'homeViews',
+          'foundationViews',
+          'contributionsViews',
+          'updatedAt'
+        ]) &&
+        newData.totalViews is int && oldData.totalViews is int &&
+        newData.totalViews == oldData.totalViews + 1 &&
+        isIncrementedByZeroOrOne(newData.uniqueVisitors, oldData.uniqueVisitors) &&
+        isIncrementedByZeroOrOne(newData.homeViews, oldData.homeViews) &&
+        isIncrementedByZeroOrOne(newData.foundationViews, oldData.foundationViews) &&
+        isIncrementedByZeroOrOne(newData.contributionsViews, oldData.contributionsViews) &&
+        newData.updatedAt is timestamp && newData.updatedAt == request.time;
+    }
+
+    function isValidAnalyticsDailyCreate(dateKey, data) {
+      return dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        hasExactFields(data, ['date', 'views', 'uniqueVisitors', 'updatedAt']) &&
+        data.date is string && data.date == dateKey &&
+        data.views is int && data.views == 1 &&
+        data.uniqueVisitors is int && data.uniqueVisitors in [0, 1] &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAnalyticsDailyUpdate(dateKey, newData, oldData) {
+      return dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        hasExactFields(newData, ['date', 'views', 'uniqueVisitors', 'updatedAt']) &&
+        newData.date is string && oldData.date is string &&
+        newData.date == oldData.date &&
+        newData.views is int && oldData.views is int &&
+        newData.views == oldData.views + 1 &&
+        isIncrementedByZeroOrOne(newData.uniqueVisitors, oldData.uniqueVisitors) &&
+        newData.updatedAt is timestamp && newData.updatedAt == request.time;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -228,6 +318,30 @@ service cloud.firestore {
     match /admins/{adminUid} {
       allow read: if isOwner(adminUid);
       allow write: if false;
+    }
+
+    // Verified email-based admin membership documents (managed exclusively via Firebase Console)
+    match /admin_emails/{email} {
+      allow read: if isSignedIn() &&
+        request.auth.token.email != null &&
+        request.auth.token.email == email;
+      allow write: if false;
+    }
+
+    // Visitor & pageview analytics (aggregate)
+    match /analytics/visitors {
+      allow read: if isAdmin();
+      allow create: if isValidAnalyticsVisitorsCreate(request.resource.data);
+      allow update: if isValidAnalyticsVisitorsUpdate(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+
+    // Visitor & pageview analytics (daily rollup)
+    match /analytics_daily/{dateKey} {
+      allow read: if isAdmin();
+      allow create: if isValidAnalyticsDailyCreate(dateKey, request.resource.data);
+      allow update: if isValidAnalyticsDailyUpdate(dateKey, request.resource.data, resource.data);
+      allow delete: if false;
     }
 
     // Public aggregate statistics document

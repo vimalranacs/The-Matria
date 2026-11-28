@@ -49,7 +49,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const [mine, adminFlag] = await Promise.all([
         fetchUserContributions(currentUser.uid).catch(() => []),
-        checkIsAdmin(currentUser.uid).catch(() => false),
+        checkIsAdmin(currentUser.uid, currentUser.email).catch(() => false),
       ]);
       setUserContributions(mine);
       setIsAdmin(adminFlag);
