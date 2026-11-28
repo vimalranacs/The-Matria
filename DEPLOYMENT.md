@@ -159,7 +159,7 @@ git push -u origin main
    - **Framework Preset**: `Next.js`
    - **Root Directory**: `./` (unless your code is in a subfolder)
    - **Build Command**: `npm run build`
-   - **Output Directory**: `out`
+   - **Output Directory**: Leave as **default** (do **not** override to `out` — Vercel's Next.js builder automatically handles `output: "export"` from [next.config.ts](next.config.ts))
 5. Expand **Environment Variables** and add all 6 Firebase variables (set them for **Production**, **Preview**, and **Development**):
    - `NEXT_PUBLIC_FIREBASE_API_KEY`
    - `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`
